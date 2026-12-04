@@ -1,0 +1,83 @@
+23:03:07 Loaded slot info. Active slot: 2
+23:03:07 Loaded. Save folder: C:\Users\toby\AppData\Local\LightUpTheTown\Saved\SaveGames
+23:03:08 Hooked SaveGameToSlot
+23:03:08 Hooked DeleteGameInSlot
+23:03:08 Hooked QuitGameMaster
+23:03:08 Hooked ClearCampaignData
+23:03:08 Hooked ResetCurrentUserData
+23:03:08 Couldn't hook NewGameHandler yet: Tried to register a hook with Lua function 'RegisterHook' but no UFunction with the specified name was found.
+Function Name: /Game/UserInterface/W_MainMenu.W_MainMenu_C:BndEvt__W_MainMenu_button_new_K2Node_ComponentBoundEvent_4_CommonButtonBaseClicked__DelegateSignature
+stack traceback:
+	[C]: in function 'RegisterHook'
+	[C]: in function 'pcall'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:330: in upvalue 'hook'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:369: in upvalue 'ensureHooks'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:558: in function <...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:557>
+	[C]: in function 'pcall'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:557: in function <...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:556>
+23:03:08 Couldn't hook ContinueHandler yet: Tried to register a hook with Lua function 'RegisterHook' but no UFunction with the specified name was found.
+Function Name: /Game/UserInterface/W_MainMenu.W_MainMenu_C:BndEvt__W_MainMenu_UI_LUTT_Button_Generic_3_K2Node_ComponentBoundEvent_2_CommonButtonBaseClicked__DelegateSignature
+stack traceback:
+	[C]: in function 'RegisterHook'
+	[C]: in function 'pcall'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:330: in upvalue 'hook'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:372: in upvalue 'ensureHooks'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:558: in function <...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:557>
+	[C]: in function 'pcall'
+	...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:557: in function <...naries\Win64\ue4ss\Mods\LUTTSaveManager\Scripts\main.lua:556>
+23:03:08 Main menu is not on screen (not found)
+23:03:09 Hooked NewGameHandler
+23:03:09 Hooked ContinueHandler
+23:03:10 Main menu is on screen
+23:03:10 Attached to the main menu (W_MainMenu_C /Engine/Transient.GameEngine_2147482609:GameInstance_LUTT_C_2147482561.W_MainMenu_C_2147482351)
+23:03:37 Clicked New Game (guard on)
+23:03:37 Slot picker (new) opened
+23:03:43 Clicked Continue (guard on)
+23:03:43 Slot picker (continue) opened
+23:03:48 Picked slot 2 (continue, has a save)
+23:03:48 Called the game's Continue handler
+23:03:51 game saved 'user_0' (active slot 2)
+23:03:51 game saved 'user_0' (active slot 2)
+23:03:52 Main menu is not on screen (not found)
+23:04:11 game saved 'Tutorial_Home_0' (active slot 2)
+23:04:11 game saved 'user_0' (active slot 2)
+23:04:12 game saved 'Tutorial_Home_0' (active slot 2)
+23:04:12 game saved 'user_0' (active slot 2)
+23:04:12 game saved 'Tutorial_Home_0' (active slot 2)
+23:04:12 game saved 'user_0' (active slot 2)
+23:04:15 Main menu is on screen
+23:04:15 Attached to the main menu (W_MainMenu_C /Engine/Transient.GameEngine_2147482609:GameInstance_LUTT_C_2147482561.W_MainMenu_C_2147478963)
+23:04:15 Back at the main menu - copying the live save into slot 2
+23:04:19 Copied 2 live save file(s) into slot 2
+23:04:26 the game's own Continue handler fired
+23:04:26 Clicked Continue (guard on)
+23:04:26 Slot picker (continue) opened
+23:04:28 game saved 'user_0' (active slot 2)
+23:04:28 game saved 'user_0' (active slot 2)
+23:04:30 Main menu is not on screen (not found)
+23:04:38 game saved 'Tutorial_Home_0' (active slot 2)
+23:04:38 game saved 'user_0' (active slot 2)
+23:04:38 game saved 'Tutorial_Home_0' (active slot 2)
+23:04:38 game saved 'user_0' (active slot 2)
+23:04:41 Main menu is on screen
+23:04:41 Attached to the main menu (W_MainMenu_C /Engine/Transient.GameEngine_2147482609:GameInstance_LUTT_C_2147482561.W_MainMenu_C_2147477585)
+23:04:43 Clicked Continue (guard on)
+23:04:43 Slot picker (continue) opened
+23:04:45 Picked slot 1 (continue, has a save)
+23:04:49 Copied 2 live save file(s) into slot 2
+23:04:51 Loaded 9 file(s) from slot 1 into the live save folder
+23:04:51 Reloaded user save 'user_0' into memory
+23:04:51 Reloaded master save into memory
+23:04:51 Called the game's Continue handler
+23:04:54 game saved 'user_0' (active slot 1)
+23:04:54 game saved 'user_0' (active slot 1)
+23:04:55 Main menu is not on screen (not found)
+23:05:24 game saved 'Suburb01Edit_0' (active slot 1)
+23:05:24 game saved 'user_0' (active slot 1)
+23:05:24 game saved 'Suburb01Edit_0' (active slot 1)
+23:05:24 game saved 'user_0' (active slot 1)
+23:05:27 Main menu is on screen
+23:05:27 Attached to the main menu (W_MainMenu_C /Engine/Transient.GameEngine_2147482609:GameInstance_LUTT_C_2147482561.W_MainMenu_C_2147466128)
+23:05:27 Back at the main menu - copying the live save into slot 1
+23:05:31 Copied 9 live save file(s) into slot 1
+23:05:41 Copied 9 live save file(s) into slot 1
