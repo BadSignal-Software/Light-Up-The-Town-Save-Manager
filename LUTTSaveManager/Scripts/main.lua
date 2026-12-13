@@ -483,30 +483,40 @@ function openPicker(mode)
 end
 
 -- main menu hookup -----------------------------------------------------------------------
--- Testing switch: true = switch off the game's own New Game / Continue buttons (needed in the end,
--- but the first attempt broke the whole menu, so it is off while we work out why).
-local BLOCK_ORIGINALS = false
-
--- The game's own buttons stay enabled (so hover, Settings, Quit etc. behave normally). When one of the
--- two we take over is pressed, switch it off for a moment so the game ignores that click, then restore it.
-local pendingRelease = {}
-local function guard(btn, label)
-  if not valid(btn) then return end
-  local ok = pcall(function() btn:SetIsInteractionEnabled(false) end)
-  Log("Clicked " .. label .. " (guard " .. (ok and "on" or "FAILED") .. ")")
-  pendingRelease[#pendingRelease + 1] = { btn = btn, at = os.clock() + 0.6 }
+-- Arm on hover before the queued mouse callback. Keep both native buttons
+-- guarded while a slot or confirmation dialog owns input.
+local buttons = {}
+local function guard(item, enabled)
+  if item.guarded == enabled or not valid(item.w) then return end
+  local ok = pcall(function() item.w:SetIsInteractionEnabled(not enabled) end)
+  if ok then item.guarded = enabled end
 end
 
-local function releaseGuards()
-  if #pendingRelease == 0 then return end
-  local keep = {}
-  for _, g in ipairs(pendingRelease) do
-    if valid(g.btn) then
-      if os.clock() >= g.at then pcall(function() g.btn:SetIsInteractionEnabled(true) end)
-      else keep[#keep + 1] = g end
+local function updateGuards()
+  local modal = Ui.isOpen()
+  for _, item in ipairs(buttons) do
+    if valid(item.w) then
+      local ok, hovered = pcall(function() return item.w:IsHovered() end)
+      guard(item, modal or (ok and hovered == true))
     end
   end
-  pendingRelease = keep
+end
+
+local function detachButtons()
+  for _, item in ipairs(buttons) do guard(item, false) end
+  buttons = {}
+  Ui.setMenuButtons(buttons)
+  State.hostName = nil
+end
+
+local function menuButton(widget, mode)
+  local item = { w = widget, guarded = false }
+  item.fn = function()
+    guard(item, true)
+    openPicker(mode)
+    updateGuards()
+  end
+  return item
 end
 
 -- The menu lives in the game's menu stack (not directly in the viewport), so judge it by its visibility.
@@ -522,6 +532,7 @@ local bindWarned = false
 local function ensureMenu()
   local menu = FindFirstOf(MENU_CLASS)
   if not valid(menu) or not menuShown(menu) then
+    if State.hostName then detachButtons() end
     if State.onMenu ~= false then
       State.onMenu = false
       Log("Main menu is not on screen (" .. (valid(menu) and "hidden" or "not found") .. ")")
@@ -535,13 +546,14 @@ local function ensureMenu()
 
   local name = menu:GetFullName()
   if State.hostName ~= name then
+    if not valid(menu.button_new) or not valid(menu.button_continue) then return true end
+    detachButtons()
     if Ui.bindHost(menu) then
       State.hostName = name
       Ui.closeAll()
-      Ui.setMenuButtons({
-        { w = menu.button_new, fn = function() guard(menu.button_new, "New Game"); openPicker("new") end },
-        { w = menu.button_continue, fn = function() guard(menu.button_continue, "Continue"); openPicker("continue") end },
-      })
+      buttons = { menuButton(menu.button_new, "new"), menuButton(menu.button_continue, "continue") }
+      Ui.setMenuButtons(buttons)
+      updateGuards()
       Log("Attached to the main menu (" .. name .. ")")
     elseif not bindWarned then
       bindWarned = true
@@ -552,8 +564,26 @@ local function ensureMenu()
 end
 
 -- poll: hooks, menu hookup, play time, state saving
-LoopAsync(1000, function()
-  ExecuteInGameThread(function()
+-- Keep at most one game-thread task per timer, including during loading screens.
+local function pollEvery(ms, work)
+  local pending = false
+  LoopAsync(ms, function()
+    if pending then return false end
+    pending = true
+    local queued, reason = pcall(ExecuteInGameThread, function()
+      local ok, err = pcall(work)
+      pending = false
+      if not ok then Log("timer " .. ms .. "ms: " .. tostring(err)) end
+    end)
+    if not queued then
+      pending = false
+      Log("queue " .. ms .. "ms: " .. tostring(reason))
+    end
+    return false
+  end)
+end
+
+pollEvery(1000, function()
     local ok, err = pcall(function()
       ensureHooks()
       local onMenu = ensureMenu()
@@ -571,13 +601,11 @@ LoopAsync(1000, function()
       if State.dirty and State.ticks % 20 == 0 then saveState() end
     end)
     if not ok then Log("poll: " .. tostring(err)) end
-  end)
-  return false
 end)
 
-LoopAsync(60, function()
-  ExecuteInGameThread(function() pcall(Ui.hoverTick); pcall(releaseGuards) end)
-  return false
+pollEvery(60, function()
+  pcall(Ui.hoverTick)
+  updateGuards()
 end)
 
 local function key(name, fallback) return (Key and Key[name]) or fallback end
