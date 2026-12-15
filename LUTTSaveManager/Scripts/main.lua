@@ -50,7 +50,7 @@ local State = {
   ticks = 0,
   userFile = "user_0",
 }
-for i = 1, SLOT_COUNT do State.slots[i] = { seconds = 0, location = nil } end
+for i = 1, 6 do State.slots[i] = { seconds = 0, location = nil } end
 
 -- small helpers -------------------------------------------------------------------------
 local function valid(o)
@@ -87,7 +87,9 @@ local function firstString(...)
   end
 end
 
-local function slotDir(i) return ROOT .. "\\slot" .. i end
+local function slotDir(i)
+  if i>=4 then return ROOT.."\\world-"..assert(State.slots[i].world) end
+  return ROOT .. "\\slot" .. i end
 
 local function readFile(path)
   local f = io.open(path, "rb")
@@ -100,9 +102,8 @@ end
 local function writeFile(path, data)
   local f = io.open(path, "wb")
   if not f then return false end
-  f:write(data)
-  f:close()
-  return true
+  local ok=f:write(data)
+  return f:close() and ok~=nil
 end
 
 local function fileExists(path)
@@ -211,17 +212,25 @@ end
 -- state file -----------------------------------------------------------------------------
 local function saveState()
   local lines = { "active=" .. tostring(State.active or "") }
-  for i = 1, SLOT_COUNT do
+  for i = 1, 6 do
+    if State.slots[i].world then
+      lines[#lines+1]="slot"..i..".world="..State.slots[i].world
+      lines[#lines+1]="slot"..i..".used="..State.slots[i].used
+    end
     lines[#lines + 1] = string.format("slot%d.seconds=%d", i, math.floor(State.slots[i].seconds))
     lines[#lines + 1] = string.format("slot%d.location=%s", i, State.slots[i].location or "")
     lines[#lines + 1] = string.format("slot%d.level=%s", i, State.slots[i].level or "")
   end
-  writeFile(STATE_FILE, table.concat(lines, "\n") .. "\n")
+  local data=table.concat(lines,"\n").."\n"
+  local prior=readFile(STATE_FILE)
+  if prior then assert(writeFile(STATE_FILE..".bak",prior)) end
+  assert(writeFile(STATE_FILE,data) and readFile(STATE_FILE)==data)
   State.dirty = false
 end
 
 local function loadState()
   local text = readFile(STATE_FILE)
+  if not text or not text:match("^active=[1-6]\n") then text=readFile(STATE_FILE..".bak") or text end
   if not text then return false end
   for line in text:gmatch("[^\r\n]+") do
     local k, v = line:match("^([%w%.]+)=(.*)$")
@@ -231,12 +240,15 @@ local function loadState()
       local n, field = k:match("^slot(%d+)%.(%w+)$")
       n = tonumber(n)
       if n and State.slots[n] then
-        if field == "seconds" then State.slots[n].seconds = tonumber(v) or 0
+        if field=="world" and n>=4 and #v==32 and v:match("^[a-f0-9]+$") then State.slots[n].world=v
+        elseif field=="used" then State.slots[n].used=tonumber(v) or 0
+        elseif field == "seconds" then State.slots[n].seconds = tonumber(v) or 0
         elseif field == "location" then State.slots[n].location = (v ~= "" and v or nil)
         elseif field == "level" then State.slots[n].level = (v ~= "" and v or nil) end
       end
     end
   end
+  if State.active and State.active>3 then assert(State.slots[State.active].world,"Missing multiplayer world key") end
   return State.active ~= nil
 end
 
@@ -258,7 +270,8 @@ local function syncAll()
   if not State.active then return end
   local n = 0
   for _, name in ipairs(listSav(SAVE_DIR)) do
-    if copyFile(livePath(name), slotDir(State.active) .. "\\" .. name) then n = n + 1 end
+    assert(copyFile(livePath(name),slotDir(State.active).."\\"..name),"Could not copy save")
+    n=n+1
   end
   refreshLocation(State.active)
   State.dirty = true
@@ -282,13 +295,14 @@ local function loadSlotIntoLive(i)
 end
 
 -- the game keeps its saves in memory; after swapping files, reload them
-local function reloadMemory()
+local function reloadMemory(strict)
   local gi = FindFirstOf("GameInstance_LUTT_C")
   if not valid(gi) then Log("reloadMemory: no GameInstance_LUTT_C found"); return end
   local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
   local uid = toStr(gi.CurrentUserID) or State.userFile
   local ok, err = pcall(function()
     local u = statics:LoadGameFromSlot(uid, 0)
+    if strict then assert(valid(u),"Multiplayer user save failed to load") end
     if valid(u) then gi.CurrentUserSave = u; Log("Reloaded user save '" .. uid .. "' into memory")
     else Log("reloadMemory: LoadGameFromSlot(" .. uid .. ") gave nothing") end
     local m = statics:LoadGameFromSlot(MASTER_SLOT, 0)
@@ -296,6 +310,7 @@ local function reloadMemory()
     else Log("reloadMemory: no master save found") end
   end)
   if not ok then Log("reloadMemory failed: " .. tostring(err)) end
+  return ok
 end
 
 -- first run: copy whatever is in the game's folder into slot 1 (plus a one-time untouched backup)
@@ -383,6 +398,7 @@ local function callNewGame()
   State.passing = false
   if ok then Log("Called the game's NewGamePromptAnswered(true)")
   else Log("NewGamePromptAnswered failed: " .. tostring(err)) end
+  return ok
 end
 
 local function callContinue()
@@ -393,9 +409,105 @@ local function callContinue()
   State.passing = false
   if ok then Log("Called the game's Continue handler")
   else Log("Continue handler failed: " .. tostring(err)) end
+  return ok
 end
 
 -- flows ---------------------------------------------------------------------------------
+-- Entries 4..6 are recent multiplayer worlds. The UUID is a directory key,
+-- never a path supplied by a peer. Rotating an entry preserves its old files.
+local function catalog()
+  local lines={tostring(os.time())}
+  for i=4,6 do
+    local s=State.slots[i]
+    lines[#lines+1]=(s.world or "-").."\t"..(s.used or 0).."\t"..math.floor(s.seconds/60)
+  end
+  writeFile(ROOT.."\\room.catalog",table.concat(lines,"\n"))
+end
+
+local function chooseWorld(world,choice)
+  local oldest=4
+  for i=4,6 do
+    local s=State.slots[i]
+    if s.world==world then return i end
+    if (s.used or 0)<(State.slots[oldest].used or 0) then oldest=i end
+  end
+  return choice==0 and oldest or choice+3
+end
+
+local function openWorld(world,choice)
+  local i=chooseWorld(world,choice)
+  local previous=State.active
+  local old=State.slots[i]
+  local dir=ROOT.."\\world-"..world
+  mkdirs({dir})
+  assert(writeFile(dir.."\\slot.id",world))
+  -- Read and verify a complete rollback copy before replacing the live set.
+  local before,after={},{}
+  for _,name in ipairs(listSav(SAVE_DIR)) do
+    local data=assert(readFile(livePath(name)))
+    assert(#data>0)
+    before[name]=data
+    local dest=slotDir(previous).."\\"..name
+    assert(writeFile(dest,data) and readFile(dest)==data)
+  end
+  assert(not fileExists(livePath("MasterSaveData.sav")) or before["MasterSaveData.sav"])
+  assert(not fileExists(livePath(State.userFile..".sav")) or before[State.userFile..".sav"])
+  for _,name in ipairs(listSav(dir)) do
+    local data=assert(readFile(dir.."\\"..name))
+    assert(#data>0)
+    after[name]=data
+  end
+  assert(not fileExists(dir.."\\"..State.userFile..".sav") or after[State.userFile..".sav"])
+  local resume=next(after)~=nil
+  if resume then assert(after[State.userFile..".sav"],"incomplete multiplayer save") end
+  local ok,err=pcall(function()
+    for name,data in pairs(before) do assert(readFile(livePath(name))==data) end
+    for name in pairs(before) do assert(os.remove(livePath(name))) end
+    for name,data in pairs(after) do
+      assert(writeFile(livePath(name),data) and readFile(livePath(name))==data)
+    end
+    State.slots[i]={world=world,used=os.time(),seconds=old.world==world and old.seconds or 0}
+    State.active=i
+    saveState()
+    assert(readFile(STATE_FILE):find("active="..i.."\n",1,true)==1)
+    Ui.closeAll()
+    State.playing=true
+    State.graceUntil=os.time()+25
+    if resume then assert(reloadMemory(true));assert(callContinue()) else assert(callNewGame()) end
+  end)
+  if not ok then
+    State.active,State.slots[i],State.playing=previous,old,false
+    for name in pairs(after) do if not before[name] then os.remove(livePath(name)) end end
+    for name,data in pairs(before) do assert(writeFile(livePath(name),data)) end
+    saveState()
+    reloadMemory()
+    error(err)
+  end
+end
+
+local function roomPoll(onMenu)
+  if onMenu then catalog() end
+  local file=ROOT.."\\room.request"
+  local req=readFile(file)
+  if not req then return end
+  local stamp,nonce,action,world,choice=req:match("^(%d+) (%d+) (%a+) ([a-f0-9]+) ([0-3])")
+  if not stamp or #world~=32 or math.abs(os.time()-tonumber(stamp))>8 then return end
+  if not os.remove(file) then return end
+  local ok,why=pcall(function()
+    if action=="open" then
+      assert(onMenu and not State.playing and not Ui.isOpen())
+      openWorld(world,tonumber(choice))
+    elseif action=="flush" then
+      assert(State.active>=4 and State.slots[State.active].world==world)
+      syncAll()
+      State.slots[State.active].used=os.time()
+      saveState()
+    else error("unknown room action") end
+  end)
+  if not ok then Log("Multiplayer save: "..tostring(why)) end
+  writeFile(ROOT.."\\room.reply",nonce.." "..(ok and "ok" or "failed"))
+end
+
 local function startContinue(n)
   Ui.closeAll()
   local ok, err = pcall(function()
@@ -587,6 +699,7 @@ pollEvery(1000, function()
     local ok, err = pcall(function()
       ensureHooks()
       local onMenu = ensureMenu()
+      if State.initialized then roomPoll(onMenu) end
       local grace = os.time() < (State.graceUntil or 0)   -- the menu fades out for a few seconds after you pick a slot
       if onMenu and not grace and State.playing then
         State.playing = false
@@ -619,5 +732,6 @@ end)
 
 -- startup ---------------------------------------------------------------------------------
 local okInit, errInit = pcall(init)
+State.initialized=okInit
 if not okInit then Log("init failed: " .. tostring(errInit)) end
 Log("Loaded. Save folder: " .. SAVE_DIR)
