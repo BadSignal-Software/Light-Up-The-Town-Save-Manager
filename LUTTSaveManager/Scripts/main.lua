@@ -50,7 +50,7 @@ local State = {
   ticks = 0,
   userFile = "user_0",
 }
-for i = 1, 6 do State.slots[i] = { seconds = 0, location = nil } end
+for i = 1, 7 do State.slots[i] = { seconds = 0, location = nil } end
 
 -- small helpers -------------------------------------------------------------------------
 local function valid(o)
@@ -88,6 +88,8 @@ local function firstString(...)
 end
 
 local function slotDir(i)
+  -- Slot 7 is an unlisted destination for late writes from a removed live world.
+  if i==7 then return ROOT.."\\removed-"..State.slots[i].world.."-"..State.slots[i].used end
   if i>=4 then return ROOT.."\\world-"..assert(State.slots[i].world) end
   return ROOT .. "\\slot" .. i end
 
@@ -212,7 +214,7 @@ end
 -- state file -----------------------------------------------------------------------------
 local function saveState()
   local lines = { "active=" .. tostring(State.active or "") }
-  for i = 1, 6 do
+  for i = 1, 7 do
     if State.slots[i].world then
       lines[#lines+1]="slot"..i..".world="..State.slots[i].world
       lines[#lines+1]="slot"..i..".used="..State.slots[i].used
@@ -230,7 +232,7 @@ end
 
 local function loadState()
   local text = readFile(STATE_FILE)
-  if not text or not text:match("^active=[1-6]\n") then text=readFile(STATE_FILE..".bak") or text end
+  if not text or not text:match("^active=[1-7]\n") then text=readFile(STATE_FILE..".bak") or text end
   if not text then return false end
   for line in text:gmatch("[^\r\n]+") do
     local k, v = line:match("^([%w%.]+)=(.*)$")
@@ -485,6 +487,29 @@ local function openWorld(world,choice)
   end
 end
 
+local function removeWorld(world,choice)
+  assert(choice>=1 and choice<=3 and not State.playing)
+  local i=choice+3
+  local old,prior,active=State.slots[i],State.slots[7],State.active
+  assert(old.world==world,"slot changed")
+  local src=slotDir(i)
+  assert(readFile(src.."\\slot.id")==world,"world marker missing")
+  local stamp=os.time()
+  local dest=ROOT.."\\removed-"..world.."-"..stamp
+  assert(os.rename(src,dest))
+  if active==i then
+    State.slots[7]={seconds=0,world=world,used=stamp}
+    State.active=7
+  end
+  State.slots[i]={seconds=0}
+  local ok,why=pcall(saveState)
+  if not ok then
+    State.slots[i],State.slots[7],State.active=old,prior,active
+    assert(os.rename(dest,src))
+    error(why)
+  end
+end
+
 local function roomPoll(onMenu)
   if onMenu then catalog() end
   local file=ROOT.."\\room.request"
@@ -494,11 +519,15 @@ local function roomPoll(onMenu)
   if not stamp or #world~=32 or math.abs(os.time()-tonumber(stamp))>8 then return end
   if not os.remove(file) then return end
   local ok,why=pcall(function()
-    if action=="open" then
+    if action=="delete" then
+      assert(onMenu and not Ui.isOpen())
+      removeWorld(world,tonumber(choice))
+      catalog()
+    elseif action=="open" then
       assert(onMenu and not State.playing and not Ui.isOpen())
       openWorld(world,tonumber(choice))
     elseif action=="flush" then
-      assert(State.active>=4 and State.slots[State.active].world==world)
+      assert(State.active>=4 and State.active<=6 and State.slots[State.active].world==world)
       syncAll()
       State.slots[State.active].used=os.time()
       saveState()
