@@ -475,9 +475,11 @@ local function openWorld(world,choice)
     Ui.closeAll()
     State.playing=true
     State.graceUntil=os.time()+25
+    State.openingMenu=State.hostName or true
     if resume then assert(reloadMemory(true));assert(callContinue()) else assert(callNewGame()) end
   end)
   if not ok then
+    State.openingMenu=nil
     State.active,State.slots[i],State.playing=previous,old,false
     for name in pairs(after) do if not before[name] then os.remove(livePath(name)) end end
     for name,data in pairs(before) do assert(writeFile(livePath(name),data)) end
@@ -709,6 +711,7 @@ end
 local function pollEvery(ms, work)
   local pending = false
   LoopAsync(ms, function()
+    if ms==60 and (State.openingMenu or State.onMenu==false) then return false end
     if pending then return false end
     pending = true
     local queued, reason = pcall(ExecuteInGameThread, function()
@@ -728,9 +731,14 @@ pollEvery(1000, function()
     local ok, err = pcall(function()
       ensureHooks()
       local onMenu = ensureMenu()
+      -- A slow multiplayer intro can keep the original title widget
+      -- visible beyond the grace period. It isn't a return to the menu.
+      if State.openingMenu and (not onMenu or (State.hostName and State.openingMenu~=true and State.hostName~=State.openingMenu)) then
+        State.openingMenu=nil
+      end
       if State.initialized then roomPoll(onMenu) end
       local grace = os.time() < (State.graceUntil or 0)   -- the menu fades out for a few seconds after you pick a slot
-      if onMenu and not grace and State.playing then
+      if onMenu and not State.openingMenu and not grace and State.playing then
         State.playing = false
         Log("Back at the main menu - copying the live save into slot " .. tostring(State.active))
         syncAll()
@@ -753,9 +761,11 @@ end)
 local function key(name, fallback) return (Key and Key[name]) or fallback end
 
 RegisterKeyBind(key("LEFT_MOUSE_BUTTON", 0x01), function()
+  if State.openingMenu or State.onMenu==false then return end
   ExecuteInGameThread(function() pcall(Ui.click) end)
 end)
 RegisterKeyBind(key("ESCAPE", 0x1B), function()
+  if State.openingMenu or State.onMenu==false then return end
   ExecuteInGameThread(function() if Ui.isOpen() then Ui.back() end end)
 end)
 
