@@ -436,7 +436,84 @@ local function chooseWorld(world,choice)
   return choice==0 and oldest or choice+3
 end
 
-local function openWorld(world,choice)
+-- Only exchange progress. Never load another machine's serialized save.
+local function checkpoint(data,wire)
+  assert(data:sub(1,4)=="GVAS" and data:find("Save_User_C",1,true))
+  local function str(s) return string.pack("<I4",#s+1)..s.."\0" end
+  local function strings(s)
+    local a={}
+    if s~="-" then
+      for name in s:gmatch("[^,]+") do
+        assert(#name<=128 and name:match("^[%w_%.%- ]+$"))
+        a[#a+1]=str(name)
+      end
+      assert(#a>0 and #a<=512)
+    end
+    return string.pack("<I4",#a)..table.concat(a)
+  end
+  local loc,xyz,flags,unlocks
+  if wire then
+    assert(#wire<=16000)
+    loc,xyz,flags,unlocks=wire:match("^([%w_]+)|(%x+)|([^|]+)|([^|]+)$")
+    assert(loc and #loc<=64 and #xyz==48)
+    xyz=xyz:gsub("..",function(h) return string.char(tonumber(h,16)) end)
+    for i=1,24,8 do assert(math.abs(string.unpack("<d",xyz,i))<1e7) end
+  end
+  local function field(key,kind,replacement)
+    local tag=str(key)..str(kind)
+    local start,at=data:find(tag,1,true)
+    assert(start and not data:find(tag,at+1,true),key)
+    local function skip(pos,depth)
+      assert(depth<5)
+      local count,nextPos=string.unpack("<I4",data,pos)
+      assert(count<=4)
+      for i=1,count do
+        local n,p=string.unpack("<I4",data,nextPos)
+        assert(n>0 and n<256)
+        nextPos=skip(p+n,depth+1)
+      end
+      return nextPos
+    end
+    local size=skip(at+1,0)
+    local n,b=string.unpack("<I4",data,size)
+    assert(n<=65536 and b+n<=#data and (data:byte(b)==0 or data:byte(b)==8))
+    local raw=data:sub(b+1,b+n)
+    if replacement then
+      data=data:sub(1,size-1)..string.pack("<I4",#replacement)..data:sub(b,b)..replacement..data:sub(b+n+1)
+    end
+    return raw
+  end
+  local function array(key,value)
+    local raw=field(key,"ArrayProperty",value and strings(value))
+    local n,pos=string.unpack("<I4",raw)
+    assert(n<=512)
+    local list={}
+    for i=1,n do
+      local s
+      s,pos=string.unpack("<s4",raw,pos)
+      assert(s:sub(-1)=="\0")
+      list[i]=s:sub(1,-2)
+    end
+    local out=n==0 and "-" or table.concat(list,",")
+    assert(strings(out)==raw)
+    return out
+  end
+  local place=field("CurrentLocation","StrProperty",loc and str(loc))
+  local vector=field("PlayerLocation","StructProperty",xyz)
+  local done=array("CompletedFlags",flags)
+  local maps=array("UnlockedLocations",unlocks)
+  if wire then return data end
+  place=string.unpack("<s4",place):sub(1,-2)
+  assert(place:match("^[%w_]+$") and #vector==24)
+  return table.concat({place,(vector:gsub(".",function(c) return ("%02x"):format(c:byte()) end)),done,maps},"|")
+end
+
+local function exportProgress(world,data,initial)
+  local value=data and checkpoint(data) or "new"
+  assert(writeFile(ROOT..(initial and "\\room.initial" or "\\room.export"),os.time().."\t"..world.."\t"..value))
+end
+
+local function openWorld(world,choice,progress)
   local i=chooseWorld(world,choice)
   local previous=State.active
   local old=State.slots[i]
@@ -460,6 +537,20 @@ local function openWorld(world,choice)
     after[name]=data
   end
   assert(not fileExists(dir.."\\"..State.userFile..".sav") or after[State.userFile..".sav"])
+  if progress and progress~="new" then
+    local user=State.userFile..".sav"
+    -- Use the guest's matching local save, including the last live copy
+    -- recovered on restart. Keep the unmodified copy for rollback.
+    assert(after[user],"Missing local multiplayer profile")
+    local updated=checkpoint(after[user],progress)
+    assert(checkpoint(updated)==progress,"Checkpoint verification failed")
+    if updated~=after[user] then
+      local backup=dir.."\\user-before-rejoin-"..os.time()..".bak"
+      assert(writeFile(backup,after[user]) and readFile(backup)==after[user])
+      after[user]=updated
+    end
+  end
+  if not progress then exportProgress(world,after[State.userFile..".sav"],true) end
   local resume=next(after)~=nil
   if resume then assert(after[State.userFile..".sav"],"incomplete multiplayer save") end
   local ok,err=pcall(function()
@@ -514,6 +605,10 @@ end
 
 local function roomPoll(onMenu)
   if onMenu then catalog() end
+  if State.playing and State.active and State.active>=4 and State.active<=6 then
+    local data=readFile(livePath(State.userFile..".sav"))
+    if data then pcall(exportProgress,State.slots[State.active].world,data) end
+  end
   local file=ROOT.."\\room.request"
   local req=readFile(file)
   if not req then return end
@@ -525,9 +620,11 @@ local function roomPoll(onMenu)
       assert(onMenu and not Ui.isOpen())
       removeWorld(world,tonumber(choice))
       catalog()
-    elseif action=="open" then
+    elseif action=="open" or action=="restore" then
       assert(onMenu and not State.playing and not Ui.isOpen())
-      openWorld(world,tonumber(choice))
+      local progress
+      if action=="restore" then progress=assert(req:match("\t([^\r\n\t]+)$")) end
+      openWorld(world,tonumber(choice),progress)
     elseif action=="flush" then
       assert(State.active>=4 and State.active<=6 and State.slots[State.active].world==world)
       syncAll()
