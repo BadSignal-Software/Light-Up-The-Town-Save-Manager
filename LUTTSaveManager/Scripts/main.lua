@@ -804,18 +804,25 @@ local function ensureMenu()
 end
 
 -- poll: hooks, menu hookup, play time, state saving
--- Keep at most one game-thread task per timer, including during loading screens.
+-- Prefer one persistent game-thread callback per timer. Older UE4SS
+-- needs a bounded dispatch, so check the menu again when it runs.
 local function pollEvery(ms, work)
   local pending = false
+  local function suspended()
+    return ms==60 and (State.openingMenu or State.onMenu==false)
+  end
+  local function poll()
+    if suspended() then pending = false; return false end
+    local ok, err = pcall(work)
+    pending = false
+    if not ok then Log("timer " .. ms .. "ms: " .. tostring(err)) end
+    return false
+  end
+  if type(LoopInGameThreadWithDelay) == "function" and pcall(LoopInGameThreadWithDelay, ms, poll) then return end
   LoopAsync(ms, function()
-    if ms==60 and (State.openingMenu or State.onMenu==false) then return false end
-    if pending then return false end
+    if pending or suspended() then return false end
     pending = true
-    local queued, reason = pcall(ExecuteInGameThread, function()
-      local ok, err = pcall(work)
-      pending = false
-      if not ok then Log("timer " .. ms .. "ms: " .. tostring(err)) end
-    end)
+    local queued, reason = pcall(ExecuteInGameThread, poll)
     if not queued then
       pending = false
       Log("queue " .. ms .. "ms: " .. tostring(reason))
