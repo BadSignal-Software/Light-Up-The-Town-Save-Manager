@@ -1,5 +1,5 @@
 -- Run in a standalone Lua process. Use the production slot functions with memory-only files.
-local f=assert(io.open(arg[1] or "LUTTSaveManager/Scripts/main.lua","rb"))
+local f=assert(io.open(arg and arg[1] or "LUTTSaveManager/Scripts/main.lua","rb"))
 local src=f:read("*a"); f:close()
 local code=src:match("(local function chooseWorld.-)\nlocal function roomPoll")
 local env=setmetatable({ROOT="slots",SAVE_DIR="live",STATE_FILE="state",State={active=1,slots={},userFile="user_0"},
@@ -22,7 +22,19 @@ env.listSav=function(d)
     end
     return r
 end
-env.callNewGame=function() files["live\\user_0.sav"]="fresh";return true end
+-- Host resume exports a checkpoint before replacing the live save.
+local function profile(place)
+    local function str(s) return string.pack("<s4",s.."\0") end
+    local function field(key,kind,value)
+        return str(key)..str(kind)..string.pack("<I4I4B",0,#value,0)..value
+    end
+    return "GVAS"..str("Save_User_C")
+        ..field("CurrentLocation","StrProperty",str(place))
+        ..field("PlayerLocation","StructProperty",string.rep("\0",24))
+        ..field("CompletedFlags","ArrayProperty",string.pack("<I4",0))
+        ..field("UnlockedLocations","ArrayProperty",string.pack("<I4",0))
+end
+env.callNewGame=function() files["live\\user_0.sav"]=profile("fresh");return true end
 env.reloadMemory=function() return true end
 env.callContinue=function() return true end
 local dir=src:match("(local function slotDir.-)\nlocal function readFile")
@@ -32,15 +44,16 @@ local function key(n) return string.rep(n,32) end
 for i=1,3 do
     open(key(i),0)
     assert(state.active==i+3)
-    files["live\\user_0.sav"]="progress"..i
+    files["live\\user_0.sav"]=profile("progress"..i)
 end
 open(key(1),0)
-assert(files["live\\user_0.sav"]=="progress1")
+assert(files["live\\user_0.sav"]==profile("progress1"))
+assert(files["slots\\room.initial"]:find("progress1|"..string.rep("0",48).."|-|-",1,true))
 open(key(4),0)
-assert(state.active==5 and files["slots\\world-"..key(2).."\\user_0.sav"]=="progress2")
+assert(state.active==5 and files["slots\\world-"..key(2).."\\user_0.sav"]==profile("progress2"))
 env.callContinue=function() return false end
 assert(not pcall(open,key(1),0))
-assert(state.active==5 and files["live\\user_0.sav"]=="fresh")
+assert(state.active==5 and files["live\\user_0.sav"]==profile("fresh"))
 assert(files["slots\\slot1\\user_0.sav"]=="solo")
 
 env.os.rename=function(a,b)
